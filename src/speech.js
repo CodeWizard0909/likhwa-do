@@ -4,7 +4,8 @@
 const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)
 export const canListen = Boolean(SR)
 
-// Hold-to-talk: call stop() when the button is released.
+// Hold-to-talk: call stop() on release. Tap-to-talk: call autoStop() and it stops itself
+// after a pause in speech (or after ~7 s if nothing is said).
 // result resolves to { text, confidence (0 = unknown), error }. No audio is kept.
 export function listen(bcpLang, onPartial) {
   const rec = new SR()
@@ -15,8 +16,15 @@ export function listen(bcpLang, onPartial) {
   const confs = []
   let interim = ''
   let error = null
+  let auto = false
+  let timer
+  const arm = (ms) => {
+    clearTimeout(timer)
+    if (auto) timer = setTimeout(() => rec.stop(), ms)
+  }
   const result = new Promise((resolve) => {
     rec.onresult = (e) => {
+      arm(1500)
       interim = ''
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i]
@@ -28,14 +36,18 @@ export function listen(bcpLang, onPartial) {
       onPartial?.([...finals, interim].join(' ').trim())
     }
     rec.onerror = (e) => (error = e.error)
-    rec.onend = () => resolve({ text: [...finals, interim].join(' ').trim(), confidence: confs.length ? Math.min(...confs) : 0, error })
+    rec.onend = () => clearTimeout(timer) || resolve({ text: [...finals, interim].join(' ').trim(), confidence: confs.length ? Math.min(...confs) : 0, error })
   })
   try {
     rec.start()
   } catch {
     // start() throws if a previous session is still closing; onend still resolves.
   }
-  return { stop: () => rec.stop(), result }
+  const autoStop = () => {
+    auto = true
+    arm(finals.length || interim ? 1500 : 7000)
+  }
+  return { stop: () => rec.stop(), autoStop, result }
 }
 
 let voices = []

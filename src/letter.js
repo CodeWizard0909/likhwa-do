@@ -9,19 +9,21 @@ export function buildLetter(d, type, L, today = new Date()) {
   const problem = d.sentences?.[`problem_${L}`] || type.problem[L](d.month ?? null, g)
   const request = d.sentences?.[`request_${L}`] || type.request[L](g)
   const docs = type.docs.map((x) => x[L]).join(', ')
+  const officeLine = type.officeLetter[L].replace(BLANK, d.officeName || BLANK) // bank branch / school name
 
   const lines =
     L === 'hi'
       ? [
           ['to', 'सेवा में,'],
           ['officer', `श्रीमान ${type.officer.hi},`],
-          ['office', `${type.officeLetter.hi}, जिला ${v(d.district)}`],
+          ['office', `${officeLine}, जिला ${v(d.district)}`],
           ['sp1', ''],
           ['subject', `विषय: ${type.subject.hi}`],
           ['sp2', ''],
           ['salute', 'महोदय/महोदया,'],
           ['intro', `सविनय निवेदन है कि मैं ${v(d.name)}, ग्राम ${v(d.village)}, जिला ${v(d.district)} ${g('का निवासी', 'की निवासी', 'का/की निवासी')} हूँ।`],
           ['problem', problem],
+          ...(d.detail ? [['detail', `विवरण: ${d.detail}`]] : []),
           ['id', `${type.idLabel.hi}: ${v(d.idNumber)}`],
           ...(d.statement ? [['statement', `मेरे अपने शब्दों में: “${d.statement}”`]] : []),
           ['request', request],
@@ -34,18 +36,19 @@ export function buildLetter(d, type, L, today = new Date()) {
           ['close', g('भवदीय', 'भवदीया', 'भवदीय/भवदीया')],
           ['sign', `हस्ताक्षर / अंगूठा निशान: ${BLANK}`],
           ['nameLine', `नाम: ${v(d.name)}`],
-          ['mobile', `मोबाइल: ${BLANK}`],
+          ['mobile', `मोबाइल: ${v(d.mobile)}`],
         ]
       : [
           ['to', 'To,'],
           ['officer', `${type.officer.en},`],
-          ['office', `${type.officeLetter.en}, District ${v(d.district)}`],
+          ['office', `${officeLine}, District ${v(d.district)}`],
           ['sp1', ''],
           ['subject', `Subject: ${type.subject.en}`],
           ['sp2', ''],
           ['salute', 'Sir/Madam,'],
           ['intro', `I, ${v(d.name)}, resident of village ${v(d.village)}, district ${v(d.district)}, respectfully submit the following.`],
           ['problem', problem],
+          ...(d.detail ? [['detail', `Details: ${d.detail}`]] : []),
           ['id', `My ${type.idLabel.en}: ${v(d.idNumber)}`],
           ...(d.statement ? [['statement', `In my own words: “${d.statement}”`]] : []),
           ['request', request],
@@ -58,7 +61,7 @@ export function buildLetter(d, type, L, today = new Date()) {
           ['close', 'Yours faithfully,'],
           ['sign', `Signature / thumb impression: ${BLANK}`],
           ['nameLine', `Name: ${v(d.name)}`],
-          ['mobile', `Mobile: ${BLANK}`],
+          ['mobile', `Mobile: ${v(d.mobile)}`],
         ]
   return lines.map(([key, text]) => ({ key, text, blank: text.includes(BLANK) }))
 }

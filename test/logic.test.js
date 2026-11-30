@@ -22,6 +22,10 @@ test('yes/no in five languages; mixed answers are not guessed', () => {
   for (const y of ['हाँ', 'haan ji', 'हो', 'ஆம்', 'হ্যাঁ', 'yes', 'हाँ सही है']) assert.equal(parseYesNo(y), 'yes', y)
   for (const n of ['नहीं', 'nahi', 'नाही', 'இல்லை', 'না', 'no']) assert.equal(parseYesNo(n), 'no', n)
   assert.equal(parseYesNo('सही नहीं है'), null)
+  // From a real test session: a confirming sentence that contains "नहीं", and Chrome's "यस".
+  assert.equal(parseYesNo('हाँ मेरी पेंशन नहीं आ रही'), 'yes')
+  assert.equal(parseYesNo('यस यस'), 'yes')
+  assert.equal(parseYesNo('नहीं, नाम गलत है'), 'no')
   assert.equal(parseYesNo('रामपुर'), null)
 })
 
@@ -70,6 +74,7 @@ test('spoken corrections', () => {
   assert.deepEqual(applyCorrection('गाँव रामपुर है, रामपुरा नहीं', { ...d, village: 'रामपुरा' }), { field: 'village', value: 'रामपुर' })
   assert.deepEqual(applyCorrection('village Sitapur not Rampura', d), { field: 'village', value: 'Sitapur' })
   assert.deepEqual(applyCorrection('number 47219 hai', d), { field: 'idNumber', value: '47219' })
+  assert.deepEqual(applyCorrection('मोबाइल नंबर 98765 43210 है', d), { field: 'mobile', value: '9876543210' })
   assert.deepEqual(applyCorrection('naam Sunitha nahi Sunita hai', { ...d, name: 'Sunitha Devi' }), { field: 'name', value: 'Sunita Devi' })
   assert.equal(applyCorrection('sab theek hai', d), null)
 })
@@ -116,4 +121,15 @@ test('letter: blanks for missing details, correct gender, never invents', () => 
   assert.match(enText, /Bank branch: _+/)
   assert.doesNotMatch(enText, /since/) // no month was said, none invented
   assert.ok(!en.some((l) => l.key === 'statement'))
+  // The answer to the problem-specific question goes in as the user said it.
+  const withDetail = buildLetter({ detail: 'नाम सुनीता की जगह सुनिता लिखा है' }, typeById('ration'), 'hi', day)
+  assert.equal(withDetail.find((l) => l.key === 'detail').text, 'विवरण: नाम सुनीता की जगह सुनिता लिखा है')
+  for (const ty of TYPES) for (const lang of ['hi', 'en', 'mr', 'ta', 'bn']) {
+    assert.ok(ty.ask[lang], `${ty.id} ask ${lang}`)
+    if (ty.askOffice) assert.ok(ty.askOffice[lang], `${ty.id} askOffice ${lang}`)
+  }
+  // Branch name and mobile fill their lines instead of leaving blanks.
+  const bank = buildLetter({ officeName: 'SBI Rampur', mobile: '9876543210' }, typeById('bank'), 'en', day)
+  assert.equal(bank.find((l) => l.key === 'office').text, `Bank branch: SBI Rampur, District ${BLANK}`)
+  assert.equal(bank.find((l) => l.key === 'mobile').text, 'Mobile: 9876543210')
 })

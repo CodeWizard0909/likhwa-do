@@ -45,9 +45,19 @@ const YES = new Set(['haan', 'han', 'haa', 'ha', 'ji', 'jee', 'sahi', 'theek', '
 const NO = new Set(['nahi', 'nahin', 'nhi', 'na', 'nai', 'galat', 'no', 'nope', 'wrong', 'नहीं', 'नही', 'ना', 'गलत', 'ग़लत', 'नाही', 'नको', 'चूक',
   'இல்லை', 'இல்ல', 'தவறு', 'illai', 'illa', 'না', 'ভুল', 'নয়'])
 
-// 'yes' | 'no' | null. Mixed answers return null so we ask again, never guess.
+// Chrome in Hindi mode writes English "yes / ok / no" in Devanagari.
+for (const w of ['यस', 'येस', 'ओके', 'ओक', 'करेक्ट', 'राइट', 'हम्म']) YES.add(w)
+for (const w of ['नो', 'रॉन्ग']) NO.add(w)
+// Only a clear answer word at the very start decides a mixed sentence:
+// "हाँ, मेरी पेंशन नहीं आ रही" is a yes; "सही नहीं है" stays unclear.
+const STRONG_YES = new Set(['haan', 'han', 'haa', 'ha', 'ji', 'yes', 'हाँ', 'हां', 'जी', 'हो', 'होय', 'ஆம்', 'ஆமா', 'হ্যাঁ', 'হাঁ', 'यस', 'येस'])
+const STRONG_NO = new Set(['nahi', 'nahin', 'no', 'नहीं', 'नही', 'नाही', 'இல்லை', 'না', 'नो'])
+
+// 'yes' | 'no' | null. Unclear answers return null so we ask again, never guess.
 export function parseYesNo(text) {
   const toks = lowTokens(text)
+  if (STRONG_YES.has(toks[0])) return 'yes'
+  if (STRONG_NO.has(toks[0])) return 'no'
   const y = toks.some((t) => YES.has(t))
   const n = toks.some((t) => NO.has(t))
   if (y && !n) return 'yes'
@@ -188,8 +198,11 @@ const FIELD_KW = { name: NAME_KW, village: VILLAGE_KW, district: DIST_KW }
 
 // "village is Rampur, not Rampura" → { field: 'village', value: 'Rampur' }, or null.
 export function applyCorrection(text, data) {
-  const run = digitRuns(text).find((r) => r.length >= 3 && r !== data.idNumber)
-  if (run) return { field: 'idNumber', value: run }
+  const run = digitRuns(text).find((r) => r.length >= 3 && r !== data.idNumber && r !== data.mobile)
+  if (run) {
+    const aboutPhone = /mobile|phone|मोबाइल|फ़ोन|फोन|மொபைல்|போன்|মোবাইল|ফোন/i.test(text)
+    return aboutPhone ? { field: 'mobile', value: run.replace(/^(91|0)(?=\d{10}$)/, '') } : { field: 'idNumber', value: run }
+  }
 
   const toks = tokens(text)
   const usable = toks.filter((t) => t.length >= 2 && !CORR_FILLER.has(t.toLowerCase()))

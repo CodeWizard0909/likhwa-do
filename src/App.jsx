@@ -1,14 +1,14 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Mic, Volume2, Check, X, User, House, Hash, FileText, RotateCcw, Keyboard, Languages, MessagesSquare, LoaderCircle, PenLine, Send, Building2, HandCoins, Wheat, Zap, Landmark, GraduationCap } from 'lucide-react'
+import { Mic, Volume2, Check, X, User, House, Hash, FileText, RotateCcw, Keyboard, Languages, MessagesSquare, LoaderCircle, PenLine, Send, Building2, Phone, HandCoins, Wheat, Zap, Landmark, GraduationCap } from 'lucide-react'
 import { LANGS, t, bcp, langName, spellDigits, letterLangName } from './i18n.js'
 import { TYPES, typeById } from './letterTypes.js'
-import { understand, detectGender, detectLangSwitch, parseYesNo, parseName, parsePlace, extractNumber, applyCorrection } from './extract.js'
+import { understand, detectGender, detectMonth, detectLangSwitch, parseYesNo, parseName, parsePlace, extractNumber, applyCorrection } from './extract.js'
 import { buildLetter, toSpeech, BLANK } from './letter.js'
 import { canListen, listen, speak, stopSpeaking } from './speech.js'
 import { LetterView, DonePanel } from './LetterView.jsx'
 
 const YN_STEPS = ['langSwitch', 'confirmHeard', 'confirmProblem', 'confirmNumber', 'review']
-const STAGE = { review: 2, done: 3, name: 1, place: 1, id: 1, confirmNumber: 1 } // everything else is stage 0
+const STAGE = { review: 2, done: 3, detail: 1, name: 1, place: 1, office: 1, id: 1, mobile: 1, confirmNumber: 1 } // everything else is stage 0
 const TYPE_ICONS = { pension: HandCoins, ration: Wheat, electricity: Zap, bank: Landmark, school: GraduationCap }
 const defaultLetterLang =(lang) => (lang === 'hi' ? 'hi' : 'en')
 const newSession = (lang = 'hi') => ({ lang, step: 'problem', data: {}, pending: null, fails: 0, numFails: 0, letterLang: defaultLetterLang(lang), msgs: [], showText: !canListen })
@@ -31,6 +31,8 @@ export default function App() {
   const rec = useRef(null)
   const speakChain = useRef(Promise.resolve())
   const speakCount = useRef(0)
+  const speakGen = useRef(0) // bumped by silence(): queued lines from before it must not play
+  const pressedAt = useRef(0)
 
   const T = (key, ...args) => {
     const v = t(S.lang, key)
@@ -41,16 +43,19 @@ export default function App() {
     bump()
   }
   const speakOnly = (text, lang) => {
+    const gen = speakGen.current
     speakCount.current++
     setSpeaking(true)
     speakChain.current = speakChain.current
-      .then(() => speak(text, bcp(lang)))
+      .then(() => (gen === speakGen.current ? speak(text, bcp(lang)) : undefined))
       .then(() => {
+        if (gen !== speakGen.current) return
         speakCount.current = Math.max(0, speakCount.current - 1)
         if (!speakCount.current) setSpeaking(false)
       })
   }
   const silence = () => {
+    speakGen.current++
     stopSpeaking()
     speakChain.current = Promise.resolve()
     speakCount.current = 0
@@ -141,6 +146,14 @@ export default function App() {
         d.gender ??= detectGender(text)
         return next()
       }
+      case 'detail': {
+        const month = detectMonth(text)
+        d.month ??= month
+        d.gender ??= detectGender(text)
+        // For pension the month is the whole answer; it already goes into the problem sentence.
+        if (!(d.type === 'pension' && month != null)) d.detail = text
+        return next()
+      }
       case 'place': {
         const { village, district } = parsePlace(text)
         if (!village && !district) return say(T('again'))
@@ -148,8 +161,20 @@ export default function App() {
         if (district) d.district = district
         return next()
       }
-      case 'id': {
-        const n = extractNumber(text)
+      case 'office':
+        d.officeName = text.replace(/[।.?!]+$/, '').trim()
+        return next()
+      case 'id':
+      case 'mobile': {
+        let n = extractNumber(text)
+        if (S.step === 'mobile') {
+          if (!n && yn === 'no') {
+            d.mobileDone = true // no phone: leave the line blank
+            return next()
+          }
+          n = n.replace(/^(91|0)(?=\d{10}$)/, '')
+          if (n && n.length !== 10) return numberMiss(T('badMobile'))
+        }
         if (!n) return numberMiss(T('noNumber'))
         S.pending = n
         S.step = 'confirmNumber'
@@ -158,10 +183,11 @@ export default function App() {
       case 'confirmNumber':
         if (!yn) return say(T('yesOrNo'), { yn: true })
         if (yn === 'yes') {
-          d.idNumber = S.pending
+          d[S.numField] = S.pending
+          S.numFails = 0
           return next()
         }
-        S.step = 'id'
+        S.step = S.numField === 'mobile' ? 'mobile' : 'id'
         return numberMiss(T('again'))
       case 'review':
         return review(text, yn)
@@ -174,7 +200,8 @@ export default function App() {
   function numberMiss(msg) {
     S.numFails++
     if (S.numFails >= 4) {
-      S.data.idDone = true
+      S.data[`${S.numField}Done`] = true
+      S.numFails = 0
       return next()
     }
     return say(S.numFails >= 2 ? T('slowDigits') : msg)
@@ -209,9 +236,14 @@ export default function App() {
     return say(T('understood', type().summary[S.lang]), { yn: true })
   }
 
-  // At most three questions: name, then village + district, then the number.
+  // Only what's missing: one question about the problem itself, name, village + district, number.
   function next() {
     const d = S.data
+    if (!d.detailAsked && !(d.type === 'pension' && d.month != null)) {
+      d.detailAsked = true
+      S.step = 'detail'
+      return say(type().ask[S.lang])
+    }
     if (!d.name) {
       S.step = 'name'
       return say(T('askName'))
@@ -221,7 +253,13 @@ export default function App() {
       S.step = 'place'
       return say(T('askPlace'))
     }
-    if (!d.idNumber && !d.idDone) {
+    if (type().askOffice && !d.officeAsked) {
+      d.officeAsked = true
+      S.step = 'office'
+      return say(type().askOffice[S.lang])
+    }
+    if (!d.idNumber && !d.idNumberDone) {
+      S.numField = 'idNumber'
       if (d.idCandidate) {
         S.pending = d.idCandidate
         d.idCandidate = ''
@@ -230,6 +268,11 @@ export default function App() {
       }
       S.step = 'id'
       return say(T('askId', type().idLabel[S.lang]))
+    }
+    if (!d.mobile && !d.mobileDone) {
+      S.numField = 'mobile'
+      S.step = 'mobile'
+      return say(T('askMobile'))
     }
     return showLetter()
   }
@@ -268,7 +311,8 @@ export default function App() {
   // ---------- input ----------
   function startListening(e) {
     e.preventDefault()
-    if (listening || busy) return
+    if (listening) return rec.current?.stop() // second tap stops
+    if (busy) return
     if (!canListen) {
       S.showText = true
       return say(T('noMic'))
@@ -277,20 +321,31 @@ export default function App() {
     setPartial('')
     const r = listen(bcp(S.lang), setPartial)
     rec.current = r
+    pressedAt.current = Date.now()
     setListening(true)
     r.result.then(({ text, confidence, error }) => {
       setListening(false)
       setPartial('')
       rec.current = null
+      if (error) console.warn('[speech]', error)
       if (error === 'not-allowed' || error === 'service-not-allowed') {
         S.showText = true
         return say(T('micBlocked'))
       }
+      if (!text && error === 'network') return say(T('netError'))
+      if (!text && error === 'audio-capture') return say(T('noMicDevice'))
       if (!text) return fail()
       return onUser(text, confidence)
     })
   }
-  const stopListening = () => rec.current?.stop()
+  // A quick tap keeps listening until a pause; a long hold stops on release.
+  function stopListening() {
+    if (!pressedAt.current) return
+    const held = Date.now() - pressedAt.current
+    pressedAt.current = 0
+    if (held < 600) rec.current?.autoStop()
+    else rec.current?.stop()
+  }
 
   function sendTyped(e) {
     e.preventDefault()
@@ -305,14 +360,28 @@ export default function App() {
     onUser(T(yes ? 'yes' : 'no'), 1, true)
   }
 
+  // Switching language re-asks the current question in the new language.
   function chooseLang(code) {
     setShowLangs(false)
     S.lang = code
-    if (S.step === 'problem' || S.step === 'langSwitch' || STAGE[S.step] === undefined) S.letterLang = defaultLetterLang(code)
-    if (S.step === 'problem' && !S.data.statement) {
-      silence()
-      say(T('greet'))
-    } else bump()
+    S.letterLang = defaultLetterLang(code)
+    silence()
+    const yn = { yn: true }
+    switch (S.step) {
+      case 'confirmProblem': return say(T('understood', type().summary[code]), yn)
+      case 'detail': return say(type().ask[code])
+      case 'name': return say(T('askName'))
+      case 'place': return say(T('askPlace'))
+      case 'id': return say(T('askId', type().idLabel[code]))
+      case 'office': return say(type().askOffice[code])
+      case 'mobile': return say(T('askMobile'))
+      case 'confirmNumber': return say(T('readNumber', spellDigits(S.pending, code)), yn)
+      case 'confirmHeard': return say(T('heard', S.pending.text), yn)
+      case 'review': return say(T('reviewAsk'), yn)
+      case 'done': return finish()
+      case 'langSwitch': return bump()
+      default: return say(S.data.statement ? T('sayAgain') : T('greet'))
+    }
   }
 
   function startOver() {
@@ -342,7 +411,9 @@ export default function App() {
     d.type && { icon: FileText, text: type().label[S.lang] },
     d.name && { icon: User, text: d.name },
     (d.village || d.district) && { icon: House, text: [d.village, d.district].filter(Boolean).join(', ') },
+    d.officeName && { icon: Landmark, text: d.officeName },
     d.idNumber && { icon: Hash, text: d.idNumber },
+    d.mobile && { icon: Phone, text: d.mobile },
   ].filter(Boolean)
   const steps = [
     { icon: MessagesSquare, label: T('stepProblem') },

@@ -4,7 +4,7 @@
 
 Likhwa Do is a voice-first application writer for people in India who can explain a problem clearly but cannot write a formal letter to a government office or bank. Today they pay ₹30–150 at a typing counter outside the tehsil, lose half a day, and sign a letter they cannot read.
 
-With Likhwa Do you hold a button and speak, the way you send a WhatsApp voice note. It asks at most three questions, reads every number back digit by digit, writes the letter in standard Indian format, reads it back aloud, takes corrections by voice, and tells you which office to go to and which papers to carry.
+With Likhwa Do you tap a button and speak, the way you send a WhatsApp voice note. It asks only for what is missing (at most four short questions), reads every number back digit by digit, writes the letter in standard Indian format, reads it back aloud, takes corrections by voice, and tells you which office to go to and which papers to carry.
 
 ## Run it
 
@@ -26,7 +26,7 @@ Tests: `npm test`
 
 1. Choose a language (Hindi is the default; also Marathi, Tamil, Bengali, English) and **hold the mic** to speak: *"मेरी विधवा पेंशन अप्रैल से नहीं आई, बैंक वाले कहते हैं विभाग से पूछो"*
 2. *"I understood your pension has stopped. Is that right?"* → yes / no
-3. Up to three questions: name, village and district, then the ID number.
+3. Only what is missing: one question about the problem itself (for example "since which month?" or "what is wrong on the card?"), then name, village and district, and the ID number.
 4. Every number is read back digit by digit and needs a yes. After two misses it asks for slow digits.
 5. The letter appears as a paper card (Hindi or English) and is read aloud, or summarised in your language if the letter is in another language.
 6. Say a correction: *"गाँव रामपुर है, रामपुरा नहीं"*. Only that line is changed and read back.
